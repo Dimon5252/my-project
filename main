@@ -1,60 +1,223 @@
-# Гра "Хрестики-нулики"
+import tkinter as tk
+from tkinter import messagebox
+import random
 
-board = [" " for _ in range(9)]
+BG, PANEL, CELL = "#101827", "#182438", "#263750"
+TEXT, MUTED, BLUE, PINK = "#f4f7fb", "#9aabc2", "#69d2ff", "#ff9bba"
+WINS = [(0,1,2),(3,4,5),(6,7,8),(0,3,6),(1,4,7),(2,5,8),(0,4,8),(2,4,6)]
 
-def show_board():
-    print()
-    for row in range(3):
-        print(" | ".join(board[row * 3:row * 3 + 3]))
-        if row < 2:
-            print("--+---+--")
-    print()
-
-def check_winner():
-    wins = [
-        (0, 1, 2), (3, 4, 5), (6, 7, 8),
-        (0, 3, 6), (1, 4, 7), (2, 5, 8),
-        (0, 4, 8), (2, 4, 6)
-    ]
-    for a, b, c in wins:
-        if board[a] == board[b] == board[c] != " ":
+def winner(board):
+    for a,b,c in WINS:
+        if board[a] and board[a] == board[b] == board[c]:
             return board[a]
     return None
 
-def play():
-    player = "X"
+def moves(board):
+    return [i for i, v in enumerate(board) if not v]
 
-    print("Ласкаво просимо до гри «Хрестики-нулики»!")
-    print("Щоб зробити хід, введіть число від 1 до 9.")
+def minimax(board, ai, human, maximizing, alpha=-100, beta=100):
+    w = winner(board)
+    if w == ai: return 10
+    if w == human: return -10
+    free = moves(board)
+    if not free: return 0
+    if maximizing:
+        best = -100
+        for i in free:
+            board[i] = ai
+            best = max(best, minimax(board, ai, human, False, alpha, beta))
+            board[i] = ""
+            alpha = max(alpha, best)
+            if beta <= alpha: break
+        return best
+    best = 100
+    for i in free:
+        board[i] = human
+        best = min(best, minimax(board, ai, human, True, alpha, beta))
+        board[i] = ""
+        beta = min(beta, best)
+        if beta <= alpha: break
+    return best
 
-    while True:
-        show_board()
-        choice = input(f"Гравець {player}, ваш хід: ")
+class Game:
+    def __init__(self, root):
+        self.root = root
+        root.title("Tic Tac Toe | Хрестики-нулики")
+        root.configure(bg=BG)
+        root.resizable(False, False)
+        self.mode = tk.StringVar(value="Комп'ютер")
+        self.level = tk.StringVar(value="Складний")
+        self.board = [""] * 9
+        self.turn, self.over = "X", False
+        self.score = {"X": 0, "O": 0, "D": 0}
+        self.history = []
+        self.cells = []
+        self.status = tk.StringVar()
+        self.score_text = tk.StringVar()
+        self.build()
+        self.new_game()
 
-        if not choice.isdigit() or not 1 <= int(choice) <= 9:
-            print("Введіть число від 1 до 9.")
-            continue
+    def build(self):
+        wrap = tk.Frame(self.root, bg=BG, padx=22, pady=18)
+        wrap.pack()
+        tk.Label(wrap, text="TIC TAC TOE", bg=BG, fg=TEXT,
+                 font=("Arial", 24, "bold")).pack(anchor="w")
+        tk.Label(wrap, text="Хрестики-нулики • обирай режим і перемагай",
+                 bg=BG, fg=MUTED, font=("Arial", 10)).pack(anchor="w", pady=(2,15))
 
-        position = int(choice) - 1
+        panel = tk.Frame(wrap, bg=PANEL, padx=12, pady=10)
+        panel.pack(fill="x", pady=(0,12))
+        row = tk.Frame(panel, bg=PANEL); row.pack(fill="x")
+        tk.Label(row, text="РЕЖИМ", bg=PANEL, fg=MUTED).pack(side="left")
+        self.menu(row, self.mode, ["Комп'ютер", "Двоє гравців"], self.mode_changed).pack(side="left", padx=8)
+        tk.Label(row, text="РІВЕНЬ", bg=PANEL, fg=MUTED).pack(side="left", padx=(10,0))
+        self.level_menu = self.menu(row, self.level, ["Легкий","Середній","Складний"]).pack(side="left", padx=8)
 
-        if board[position] != " ":
-            print("Ця клітинка вже зайнята. Спробуйте ще раз.")
-            continue
+        tk.Label(wrap, text="РАХУНОК", bg=BG, fg=MUTED,
+                 font=("Arial", 8, "bold")).pack(anchor="w")
+        tk.Label(wrap, textvariable=self.score_text, bg=BG, fg=TEXT,
+                 font=("Arial", 12, "bold")).pack(anchor="w", pady=(3,10))
+        tk.Label(wrap, textvariable=self.status, bg=BG, fg=TEXT,
+                 font=("Arial", 12, "bold")).pack(pady=(0,8))
 
-        board[position] = player
+        grid = tk.Frame(wrap, bg=BG); grid.pack()
+        for i in range(9):
+            b = tk.Button(grid, text="", width=4, height=2, font=("Arial", 28, "bold"),
+                          bg=CELL, fg=TEXT, activebackground="#354b69",
+                          relief="flat", bd=0, cursor="hand2",
+                          command=lambda n=i: self.play(n))
+            b.grid(row=i//3, column=i%3, padx=5, pady=5, ipadx=5, ipady=5)
+            self.cells.append(b)
 
-        if check_winner():
-            show_board()
-            print(f"Переміг гравець {player}!")
-            break
+        actions = tk.Frame(wrap, bg=BG); actions.pack(fill="x", pady=(13,0))
+        self.action(actions, "Нова гра", self.new_game, "#526fd0").pack(side="left", expand=True, fill="x", padx=(0,4))
+        self.action(actions, "Скасувати", self.undo, CELL).pack(side="left", expand=True, fill="x", padx=4)
+        self.action(actions, "Скинути рахунок", self.reset_score, CELL).pack(side="left", expand=True, fill="x", padx=(4,0))
+        tk.Label(wrap, text="Збери три символи в ряд, щоб перемогти.",
+                 bg=BG, fg=MUTED, font=("Arial", 9)).pack(pady=(12,0))
 
-        if " " not in board:
-            show_board()
-            print("Нічия!")
-            break
+    def menu(self, parent, var, values, callback=None):
+        m = tk.OptionMenu(parent, var, *values, command=callback)
+        m.config(bg=CELL, fg=TEXT, activebackground=CELL, relief="flat",
+                 highlightthickness=0, font=("Arial", 9))
+        m["menu"].config(bg=CELL, fg=TEXT)
+        return m
 
-        player = "O" if player == "X" else "X"
+    def action(self, parent, text, command, color):
+        return tk.Button(parent, text=text, command=command, bg=color, fg=TEXT,
+                         activebackground="#354b69", relief="flat", bd=0,
+                         cursor="hand2", font=("Arial",9,"bold"), padx=8,pady=10)
+
+    def mode_changed(self, *_):
+        self.new_game()
+
+    def update_score(self):
+        if self.mode.get() == "Комп'ютер":
+            self.score_text.set(f"Ти X: {self.score['X']}     ПК O: {self.score['O']}     Нічиї: {self.score['D']}")
+        else:
+            self.score_text.set(f"Гравець X: {self.score['X']}     Гравець O: {self.score['O']}     Нічиї: {self.score['D']}")
+
+    def save(self):
+        self.history.append((self.board.copy(), self.turn, self.score.copy(), self.over))
+
+    def draw(self):
+        for i, v in enumerate(self.board):
+            self.cells[i].config(text=v, fg=BLUE if v=="X" else PINK if v=="O" else TEXT, bg=CELL)
+
+    def play(self, i):
+        if self.over or self.board[i] or (self.mode.get()=="Комп'ютер" and self.turn=="O"): return
+        self.save()
+        self.put(i, self.turn)
+        if self.check_end(): return
+        self.turn = "O" if self.turn=="X" else "X"
+        self.set_status()
+        if self.mode.get()=="Комп'ютер" and self.turn=="O":
+            self.root.after(300, self.computer)
+
+    def put(self, i, symbol):
+        self.board[i] = symbol
+        self.cells[i].config(text=symbol, fg=BLUE if symbol=="X" else PINK)
+
+    def computer(self):
+        if self.over: return
+        free = moves(self.board)
+        if not free: return
+        level = self.level.get()
+        if level == "Легкий":
+            choice = random.choice(free)
+        elif level == "Середній":
+            choice = None
+            for symbol in ("O","X"):
+                for i in free:
+                    self.board[i] = symbol
+                    won = winner(self.board) == symbol
+                    self.board[i] = ""
+                    if won: choice = i; break
+                if choice is not None: break
+            if choice is None:
+                choice = 4 if 4 in free else random.choice([i for i in (0,2,6,8) if i in free] or free)
+        else:
+            scores = []
+            for i in free:
+                self.board[i] = "O"
+                scores.append((minimax(self.board,"O","X",False),i))
+                self.board[i] = ""
+            best = max(s for s,_ in scores)
+            choice = random.choice([i for s,i in scores if s==best])
+        self.save()
+        self.put(choice, "O")
+        if not self.check_end():
+            self.turn = "X"
+            self.set_status()
+
+    def check_end(self):
+        w = winner(self.board)
+        if w:
+            self.over = True
+            self.score[w] += 1
+            self.update_score()
+            self.status.set(f"Переміг {w}! 🎉")
+            for line in WINS:
+                if all(self.board[i] == w for i in line):
+                    for i in line: self.cells[i].config(bg="#24534b")
+            return True
+        if not moves(self.board):
+            self.over = True
+            self.score["D"] += 1
+            self.update_score()
+            self.status.set("Нічия! 🤝")
+            return True
+        return False
+
+    def set_status(self):
+        self.status.set("Твій хід — X" if self.mode.get()=="Комп'ютер" and self.turn=="X"
+                        else f"Хід гравця {self.turn}")
+
+    def new_game(self):
+        self.board, self.turn, self.over = [""]*9, "X", False
+        self.history.clear()
+        self.draw()
+        self.set_status()
+        self.update_score()
+
+    def undo(self):
+        if not self.history:
+            self.status.set("Немає ходів для скасування")
+            return
+        count = 2 if self.mode.get()=="Комп'ютер" and len(self.history)>=2 else 1
+        state = None
+        for _ in range(count): state = self.history.pop()
+        self.board, self.turn, self.score, self.over = state[0].copy(), state[1], state[2].copy(), state[3]
+        self.draw()
+        self.update_score()
+        self.set_status()
+
+    def reset_score(self):
+        if messagebox.askyesno("Підтвердження", "Скинути весь рахунок?"):
+            self.score = {"X":0,"O":0,"D":0}
+            self.new_game()
 
 if __name__ == "__main__":
-    play()
-
+    root = tk.Tk()
+    Game(root)
+    root.mainloop()
